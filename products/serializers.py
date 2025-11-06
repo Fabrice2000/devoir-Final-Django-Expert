@@ -1,13 +1,25 @@
 from rest_framework import serializers
-from .models import Product
+from .models import Product, Category
+from .models import Review
+
+
+class CategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Category
+        fields = ["id", "name", "slug"]
+
 
 class ProductSerializer(serializers.ModelSerializer):
     """
     Représentation d'un produit vendable.
     - name: nom commercial
     - price: prix TTC en euros (doit être > 0)
+    - stock: quantité disponible (>= 0)
+    - category: ID d'une Category (optionnelle)
     - created_at: horodatage de création (lecture seule)
     """
+    category_detail = CategorySerializer(source="category", read_only=True)
+
     class Meta:
         model = Product
         fields = "__all__"
@@ -17,3 +29,25 @@ class ProductSerializer(serializers.ModelSerializer):
         if value <= 0:
             raise serializers.ValidationError("Le prix doit être > 0")
         return value
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    user = serializers.StringRelatedField(read_only=True)
+
+    class Meta:
+        model = Review
+        fields = "__all__"
+        read_only_fields = ("user", "created_at")
+
+    def validate_rating(self, value):
+        if value < 1 or value > 5:
+            raise serializers.ValidationError("La note doit être entre 1 et 5.")
+        return value
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        if request and request.method == "POST":
+            product = attrs.get("product")
+            if product and Review.objects.filter(product=product, user=request.user).exists():
+                raise serializers.ValidationError("Vous avez déjà laissé un avis pour ce produit.")
+        return attrs
